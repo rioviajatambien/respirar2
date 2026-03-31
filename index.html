@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>犬と深呼吸</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #111; font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif; }
+    #app {
+      width: 100vw; height: 100vh;
+      position: fixed; inset: 0;
+      background: #111;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .dog-layer {
+      position: absolute; inset: 0;
+      background-size: cover; background-position: center;
+      transition: opacity 2s ease;
+    }
+    #layer-a { z-index: 1; }
+    #layer-b { z-index: 2; opacity: 0; }
+    #grad {
+      position: absolute; inset: 0; z-index: 3;
+      background: linear-gradient(to bottom, rgba(0,0,0,0.05) 0%, rgba(0,0,0,0.5) 100%);
+    }
+    #breath-circle {
+      position: absolute; z-index: 4;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%) scale(1);
+      width: 180px; height: 180px; border-radius: 50%;
+      background: rgba(255,255,255,0.12);
+      border: 2px solid rgba(255,255,255,0.65);
+      display: flex; align-items: center; justify-content: center;
+    }
+    #breath-label {
+      font-size: 20px; font-weight: 500;
+      color: rgba(255,255,255,0.95);
+      text-align: center; user-select: none;
+    }
+    #bottom {
+      position: absolute; bottom: 2rem; left: 0; right: 0; z-index: 4;
+      display: flex; flex-direction: column; align-items: center; gap: 10px;
+    }
+    #phase-text {
+      font-size: 20px; font-weight: 500; color: white;
+      text-shadow: 0 1px 8px rgba(0,0,0,0.5);
+    }
+    #timer-bar-wrap { width: 220px; height: 3px; background: rgba(255,255,255,0.25); border-radius: 2px; overflow: hidden; }
+    #timer-bar { height: 100%; width: 0%; background: rgba(255,255,255,0.85); transition: width 0.8s linear; }
+    #total-time { font-size: 13px; color: rgba(255,255,255,0.65); }
+    #start-btn {
+      margin-top: 8px; padding: 13px 40px;
+      background: rgba(255,255,255,0.9); border: none; border-radius: 999px;
+      font-size: 16px; font-weight: 500; color: #222; cursor: pointer;
+      transition: background 0.2s, transform 0.1s;
+    }
+    #start-btn:hover { background: white; transform: scale(1.03); }
+    #next-btn {
+      position: absolute; top: 14px; right: 16px; z-index: 4;
+      background: rgba(255,255,255,0.18); border: 1px solid rgba(255,255,255,0.4);
+      border-radius: 999px; color: white;
+      font-size: 13px; padding: 6px 16px; cursor: pointer; transition: background 0.2s;
+    }
+    #next-btn:hover { background: rgba(255,255,255,0.3); }
+    #done-screen {
+      position: absolute; inset: 0; z-index: 5;
+      background: rgba(0,0,0,0.6);
+      display: none; flex-direction: column;
+      align-items: center; justify-content: center; gap: 16px;
+    }
+    #done-screen h2 { font-size: 28px; color: white; font-weight: 500; }
+    #done-screen p { font-size: 16px; color: rgba(255,255,255,0.8); }
+    #restart-btn {
+      margin-top: 8px; padding: 12px 32px;
+      background: rgba(255,255,255,0.9); border: none; border-radius: 999px;
+      font-size: 15px; font-weight: 500; color: #222; cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+<div id="app">
+  <div id="layer-a" class="dog-layer"></div>
+  <div id="layer-b" class="dog-layer"></div>
+  <div id="grad"></div>
+
+  <div id="breath-circle">
+    <div id="breath-label">吸って</div>
+  </div>
+
+  <button id="next-btn">次の犬 ›</button>
+
+  <div id="bottom">
+    <div id="phase-text">深呼吸でリラックス</div>
+    <div id="timer-bar-wrap"><div id="timer-bar"></div></div>
+    <div id="total-time">7分間</div>
+    <button id="start-btn">はじめる</button>
+  </div>
+
+  <div id="done-screen">
+    <div style="font-size:52px;">🐾</div>
+    <h2>おつかれさまでした</h2>
+    <p>7分間、よく頑張りました。</p>
+    <button id="restart-btn">もう一度</button>
+  </div>
+</div>
+
+<script>
+const TOTAL = 7 * 60;
+const BREATH = [
+  { label: "吸って", sec: 4, scale: 1.55 },
+  { label: "吐いて", sec: 6, scale: 0.82 },
+];
+const QUERIES = [
+  "shiba+inu","golden+retriever+puppy","corgi+dog","pomeranian+puppy",
+  "husky+puppy","beagle+dog","dachshund","labrador+puppy",
+  "samoyed","maltese+dog","shih+tzu","border+collie+puppy"
+];
+
+let running = false, elapsed = 0, phaseIndex = 0;
+let mainTimer = null, phaseTimer = null;
+let qIdx = 0, front = 'a', preloaded = null;
+
+const layerA = document.getElementById('layer-a');
+const layerB = document.getElementById('layer-b');
+const circle = document.getElementById('breath-circle');
+const label = document.getElementById('breath-label');
+const phaseText = document.getElementById('phase-text');
+const timerBar = document.getElementById('timer-bar');
+const totalTime = document.getElementById('total-time');
+const startBtn = document.getElementById('start-btn');
+const doneScreen = document.getElementById('done-screen');
+const nextBtn = document.getElementById('next-btn');
+const restartBtn = document.getElementById('restart-btn');
+
+function getUrl(seed) {
+  const q = QUERIES[qIdx % QUERIES.length];
+  qIdx++;
+  return `https://source.unsplash.com/1200x800/?${q}&sig=${seed}`;
+}
+
+function preloadNext() {
+  const url = getUrl(Date.now() + Math.random() * 9999);
+  const img = new Image();
+  img.onload = () => { preloaded = url; };
+  img.onerror = () => {
+    const fb = new Image();
+    fb.onload = () => { preloaded = `https://placedog.net/1200/800?r=${Date.now()}`; };
+    fb.src = `https://placedog.net/1200/800?r=${Date.now()}`;
+  };
+  img.src = url;
+}
+
+function swapDog() {
+  const url = preloaded || getUrl(Date.now());
+  preloaded = null;
+
+  if (front === 'a') {
+    layerB.style.backgroundImage = `url('${url}')`;
+    layerB.style.transition = 'opacity 2s ease';
+    layerB.style.opacity = '1';
+    layerA.style.transition = 'opacity 2s ease';
+    layerA.style.opacity = '0';
+    front = 'b';
+  } else {
+    layerA.style.backgroundImage = `url('${url}')`;
+    layerA.style.transition = 'opacity 2s ease';
+    layerA.style.opacity = '1';
+    layerB.style.transition = 'opacity 2s ease';
+    layerB.style.opacity = '0';
+    front = 'a';
+  }
+  preloadNext();
+}
+
+function startPhase(i) {
+  phaseIndex = i % BREATH.length;
+  const phase = BREATH[phaseIndex];
+  label.innerText = phase.label;
+  phaseText.innerText = phase.label;
+  circle.style.transition = `transform ${phase.sec}s ease-in-out`;
+  circle.style.transform = `translate(-50%, -50%) scale(${phase.scale})`;
+
+  if (phaseIndex === 1) swapDog();
+
+  clearTimeout(phaseTimer);
+  phaseTimer = setTimeout(() => { if (running) startPhase(phaseIndex + 1); }, phase.sec * 1000);
+}
+
+function formatTime(s) {
+  return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+}
+
+function startSession() {
+  running = true; elapsed = 0;
+  startBtn.style.display = 'none';
+  doneScreen.style.display = 'none';
+  swapDog();
+  startPhase(0);
+  mainTimer = setInterval(() => {
+    elapsed++;
+    timerBar.style.width = (elapsed / TOTAL * 100) + '%';
+    totalTime.innerText = '残り ' + formatTime(TOTAL - elapsed);
+    if (elapsed >= TOTAL) endSession();
+  }, 1000);
+}
+
+function endSession() {
+  running = false;
+  clearInterval(mainTimer); clearTimeout(phaseTimer);
+  doneScreen.style.display = 'flex';
+  circle.style.transition = 'none';
+  circle.style.transform = 'translate(-50%, -50%) scale(1)';
+}
+
+function resetUI() {
+  timerBar.style.width = '0%';
+  totalTime.innerText = '7分間';
+  phaseText.innerText = '深呼吸でリラックス';
+  startBtn.style.display = 'block';
+  doneScreen.style.display = 'none';
+  circle.style.transition = 'none';
+  circle.style.transform = 'translate(-50%, -50%) scale(1)';
+  label.innerText = '吸って';
+}
+
+startBtn.onclick = startSession;
+restartBtn.onclick = () => { resetUI(); startSession(); };
+nextBtn.onclick = swapDog;
+
+const firstUrl = getUrl(Date.now());
+layerA.style.backgroundImage = `url('${firstUrl}')`;
+layerA.style.opacity = '1';
+preloadNext();
+</script>
+</body>
+</html>
